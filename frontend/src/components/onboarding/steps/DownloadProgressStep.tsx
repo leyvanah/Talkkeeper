@@ -16,6 +16,7 @@ import {
   summaryModelTitle,
 } from '@/lib/onboarding-summary-model';
 import { logFailure } from '@/lib/failure';
+import { GIGAAM_MODEL_NAME } from '@/lib/gigaam';
 import { failureText } from '@/lib/failure-text';
 import { useDiskSpaceText } from '@/hooks/useDiskSpaceText';
 
@@ -277,7 +278,9 @@ export function DownloadProgressStep() {
     const unlisteners = [
       listen<{
         progress: { downloadedMb: number; totalMb: number; speedMbps: number; percent: number };
+        modelName: string;
       }>('gigaam-model-download-progress', (event) => {
+        if (event.payload.modelName !== GIGAAM_MODEL_NAME) return;
         const { downloadedMb, totalMb, speedMbps, percent } = event.payload.progress;
         setSttState((prev) => ({
           ...prev,
@@ -288,18 +291,21 @@ export function DownloadProgressStep() {
           speedMbps,
         }));
       }),
-      listen('gigaam-model-download-complete', () => {
+      listen<{ modelName: string }>('gigaam-model-download-complete', (event) => {
+        if (event.payload.modelName !== GIGAAM_MODEL_NAME) return;
         setSttState((prev) => ({ ...prev, status: 'completed', progress: 100 }));
         setGigaamDownloaded(true);
       }),
-      listen<{ error?: string }>('gigaam-model-download-failed', (event) => {
+      listen<{ modelName: string; error?: string }>('gigaam-model-download-failed', (event) => {
+        if (event.payload.modelName !== GIGAAM_MODEL_NAME) return;
         setSttState((prev) => ({
           ...prev,
           status: 'error',
           error: event.payload?.error,
         }));
       }),
-      listen('gigaam-model-download-cancelled', () => {
+      listen<{ modelName: string }>('gigaam-model-download-cancelled', (event) => {
+        if (event.payload.modelName !== GIGAAM_MODEL_NAME) return;
         setSttState((prev) => ({ ...prev, status: 'waiting', speedMbps: 0 }));
       }),
     ];

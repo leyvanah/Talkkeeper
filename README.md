@@ -51,7 +51,7 @@ the machine, and the software should behave accordingly.**
 - A floating mini bar, and optional detection of meeting apps.
 
 **Transcription**
-- Local engines: Whisper, **GigaAM** (strong on Russian) and Parakeet.
+- Local engines: Whisper, **GigaAM** and Parakeet. GigaAM v4 recognizes Russian and English in post-call processing, retranscription, and audio imports. GigaAM v3 also supports live transcription in Russian. [GigaAM v4 ONNX model](https://huggingface.co/ai-babai/gigaam-v4-onnx/tree/d39e2a200f596315acef7003d246b65a73e9a327/rnnt)
 - Word-level timings: the word being heard is highlighted during playback.
 - Speaker separation on the recorded tracks, with renaming.
 - **Two views:** a chat-style transcript, and a table on a time ruler where the

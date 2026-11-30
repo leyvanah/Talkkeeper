@@ -277,18 +277,17 @@ pub async fn start_import<R: Runtime>(
         source_path,
         title,
         language,
-        model,
+        model.clone(),
         provider,
     )
     .await;
-    drop(batch_lease);
-
     // Unload the engine after the batch job (success, failure, or cancellation)
     if use_gigaam {
-        unload_gigaam_after_batch().await;
+        unload_gigaam_after_batch(model.as_deref()).await;
     } else if !use_external {
         super::common::unload_engine_after_batch(use_parakeet).await;
     }
+    drop(batch_lease);
 
     // Guard will automatically clear flag on drop
     // No need for manual: IMPORT_IN_PROGRESS.store(false, Ordering::SeqCst);
@@ -560,7 +559,7 @@ async fn run_import<R: Runtime>(
         None
     };
     let gigaam_engine = if use_gigaam && total_segments > 0 {
-        Some(get_or_init_gigaam().await?)
+        Some(get_or_init_gigaam(model.as_deref()).await?)
     } else {
         None
     };
@@ -929,18 +928,11 @@ async fn get_or_init_parakeet<R: Runtime>(
 }
 
 /// Get the GigaAM engine with its model loaded
-pub(crate) async fn get_or_init_gigaam() -> Result<Arc<crate::gigaam_engine::GigaamEngine>> {
-    crate::gigaam_engine::commands::gigaam_init()
-        .await
+pub(crate) async fn get_or_init_gigaam(
+    model: Option<&str>,
+) -> Result<Arc<crate::gigaam_engine::GigaamEngine>> {
+    let engine = crate::gigaam_engine::commands::engine_for_model(model)
         .map_err(|e| anyhow!("Failed to initialize GigaAM engine: {}", e))?;
-
-    let engine = {
-        let guard = crate::gigaam_engine::commands::GIGAAM_ENGINE
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        guard.as_ref().cloned()
-    }
-    .ok_or_else(|| anyhow!("GigaAM engine not initialized"))?;
 
     crate::audio::common::prepare_for_stt().await;
     engine.load_model().await?;
@@ -948,18 +940,14 @@ pub(crate) async fn get_or_init_gigaam() -> Result<Arc<crate::gigaam_engine::Gig
 }
 
 /// Release the GigaAM model after a batch job, unless a recording needs it
-pub(crate) async fn unload_gigaam_after_batch() {
-    if crate::audio::recording_commands::is_recording().await {
+pub(crate) async fn unload_gigaam_after_batch(model: Option<&str>) {
+    if model != Some(crate::gigaam_engine::engine::V4_MODEL_NAME)
+        && crate::audio::recording_commands::is_recording().await
+    {
         log::info!("Skipping GigaAM unload after batch: recording in progress");
         return;
     }
-    let engine = {
-        let guard = crate::gigaam_engine::commands::GIGAAM_ENGINE
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        guard.as_ref().cloned()
-    };
-    if let Some(engine) = engine {
+    if let Ok(engine) = crate::gigaam_engine::commands::engine_for_model(model) {
         engine.unload_model().await;
     }
 }

@@ -4,6 +4,7 @@ import React, { createContext, useContext, useState, useEffect, useRef, useCallb
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import type { PermissionStatus, OnboardingPermissions } from '@/types/onboarding';
+import { GIGAAM_MODEL_NAME } from '@/lib/gigaam';
 import { resolveOnboardingSummaryModelStatus } from '@/lib/onboarding-summary-model';
 import { recommendedLiveModel } from '@/lib/recording-options';
 import { useAppLocale } from '@/contexts/LocaleContext';
@@ -286,8 +287,8 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
 
   // GigaAM reports completion only; progress is drawn by the download step
   useEffect(() => {
-    const unlisten = listen('gigaam-model-download-complete', () => {
-      setGigaamDownloaded(true);
+    const unlisten = listen<{ modelName: string }>('gigaam-model-download-complete', ({ payload }) => {
+      if (payload.modelName === GIGAAM_MODEL_NAME) setGigaamDownloaded(true);
     });
     return () => {
       unlisten.then(fn => fn());

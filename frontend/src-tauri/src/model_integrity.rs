@@ -86,6 +86,15 @@ pub const GIGAAM: &[Pinned] = &[
     pin("v3_e2e_rnnt_vocab.txt", 13_354, "39abae20e692998290c574e606f11a9edef2902a1995463fcff63d1490cf22b7"),
 ];
 
+pub const GIGAAM_V4_BASE: &str =
+    "https://huggingface.co/ai-babai/gigaam-v4-onnx/resolve/d39e2a200f596315acef7003d246b65a73e9a327/rnnt";
+
+pub const GIGAAM_V4: &[Pinned] = &[
+    pin("v4_rnnt_encoder.int8.onnx", 242_532_777, "4cc7dd3e2a5f1503239df920976d419287f67df87f1849fff0c34ce4b3d58e20"),
+    pin("v4_rnnt_advance.onnx", 12_753_376, "d992302d83f03367202d4200cbdf2f74e65cb36d1e553f5ce330e73f26949b45"),
+    pin("v4_rnnt_e2e_tokenizer.model", 14_686, "f547bcb38e071694ef1ddb25d9d40c86b4ab88cd0b16ab9fd52f27dd52c48e39"),
+];
+
 // --- Summary models (GGUF) --------------------------------------------------
 
 /// Pinned URL and content of each built-in summary model, by file name.
@@ -172,6 +181,7 @@ pub async fn verify_file(pinned: &'static Pinned, path: &Path) -> Result<()> {
             }
             check.update(&buffer[..read]);
         }
+        drop(file);
         check.finish(pinned, &path)
     })
     .await?
@@ -188,6 +198,7 @@ mod tests {
             .chain(PARAKEET_V2)
             .chain(PARAKEET_V3)
             .chain(GIGAAM)
+            .chain(GIGAAM_V4)
             .chain(SUMMARY.iter().map(|(_, pinned)| pinned));
         for pinned in all {
             assert_eq!(pinned.sha256.len(), 64, "{}", pinned.file);

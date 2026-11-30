@@ -1,6 +1,6 @@
 // gigaam_engine/features.rs
 //
-// Log-mel feature extraction for GigaAM v3.
+// Log-mel feature extraction for GigaAM.
 //
 // The GigaAM v3 encoder expects exactly what the reference ONNX preprocessor
 // produces (istupakov/onnx-asr, MIT): a 320-sample periodic Hann window, hop
@@ -43,7 +43,7 @@ fn mel_to_hz(mel: f64) -> f64 {
 }
 
 /// Triangular HTK mel filters, `[N_FREQS][N_MELS]`, unnormalised.
-fn mel_filterbank() -> Vec<Vec<f32>> {
+fn mel_filterbank(round: fn(f32) -> f32) -> Vec<Vec<f32>> {
     let nyquist = (SAMPLE_RATE / 2) as f64;
     let all_freqs: Vec<f64> = (0..N_FREQS)
         .map(|k| nyquist * k as f64 / (N_FREQS - 1) as f64)
@@ -63,19 +63,19 @@ fn mel_filterbank() -> Vec<Vec<f32>> {
         for m in 0..N_MELS {
             let up = (freq - points[m]) / (points[m + 1] - points[m]);
             let down = (points[m + 2] - freq) / (points[m + 2] - points[m + 1]);
-            filters[k][m] = to_bf16(up.min(down).max(0.0) as f32);
+            filters[k][m] = round(up.min(down).max(0.0) as f32);
         }
     }
     filters
 }
 
 /// Periodic Hann window of `WIN_LENGTH` samples, as numpy's `hanning(n + 1)[:-1]`.
-fn hann_window() -> Vec<f32> {
+fn hann_window(round: fn(f32) -> f32) -> Vec<f32> {
     (0..WIN_LENGTH)
         .map(|i| {
             let value =
                 0.5 - 0.5 * (2.0 * std::f64::consts::PI * i as f64 / WIN_LENGTH as f64).cos();
-            to_bf16(value as f32)
+            round(value as f32)
         })
         .collect()
 }
@@ -104,8 +104,15 @@ impl Default for FeatureExtractor {
 impl FeatureExtractor {
     pub fn new() -> Self {
         Self {
-            window: hann_window(),
-            filters: mel_filterbank(),
+            window: hann_window(to_bf16),
+            filters: mel_filterbank(to_bf16),
+        }
+    }
+
+    pub fn v4() -> Self {
+        Self {
+            window: hann_window(std::convert::identity),
+            filters: mel_filterbank(std::convert::identity),
         }
     }
 
@@ -177,14 +184,14 @@ mod tests {
     #[test]
     fn window_and_filters_are_rounded_to_bfloat16() {
         // bfloat16 keeps 8 mantissa bits, so the low 16 bits are always zero.
-        assert!(hann_window()
+        assert!(hann_window(to_bf16)
             .iter()
             .all(|value| value.to_bits() & 0xffff == 0));
-        assert!(mel_filterbank()
+        assert!(mel_filterbank(to_bf16)
             .iter()
             .all(|row| row.iter().all(|value| value.to_bits() & 0xffff == 0)));
         // Periodic Hann: starts at 0, peaks in the middle, never reaches 1 again.
-        let window = hann_window();
+        let window = hann_window(to_bf16);
         assert_eq!(window[0], 0.0);
         assert!((window[WIN_LENGTH / 2] - 1.0).abs() < 0.01);
     }

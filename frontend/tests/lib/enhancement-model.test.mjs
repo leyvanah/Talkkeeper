@@ -3,6 +3,7 @@ import { describe, test } from 'node:test';
 import { chooseEnhancementModel } from '../../src/lib/enhancement-model.ts';
 
 const gigaam = { provider: 'gigaam', name: 'gigaam-v3-e2e-rnnt-int8' };
+const gigaamV4 = { provider: 'gigaam', name: 'gigaam-v4-e2e-rnnt-int8' };
 const parakeet = { provider: 'parakeet', name: 'parakeet-tdt-0.6b-v3-int8' };
 const whisperSmall = { provider: 'whisper', name: 'small' };
 const whisperLarge = { provider: 'whisper', name: 'large-v3' };
@@ -32,6 +33,20 @@ describe('chooseEnhancementModel', () => {
       { provider: 'parakeet', model: parakeet.name },
     );
     assert.deepEqual(result, { model: gigaam, replaced: null });
+  });
+
+  test('uses the selected GigaAM version when both are installed', () => {
+    const available = [gigaam, gigaamV4];
+    const selectedV4 = { provider: 'gigaam', model: gigaamV4.name };
+    assert.deepEqual(chooseEnhancementModel(available, selectedV4, liveGigaam), {
+      model: gigaamV4, replaced: null,
+    });
+    assert.deepEqual(chooseEnhancementModel(available, { provider: 'live' }, liveGigaam), {
+      model: gigaam, replaced: null,
+    });
+    assert.deepEqual(chooseEnhancementModel([gigaam], selectedV4, liveGigaam), {
+      model: gigaam, replaced: null,
+    });
   });
 
   test('keeps the kind of model when the exact one was removed', () => {

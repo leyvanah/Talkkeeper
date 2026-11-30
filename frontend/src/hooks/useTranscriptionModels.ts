@@ -2,7 +2,7 @@ import { useState, useCallback, useRef } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { isVisibleParakeetModel } from '@/lib/parakeet';
 import { externalSttLabel, type ExternalSttConfig } from '@/components/ExternalSttSettings';
-import { GIGAAM_MODEL_NAME, type GigaamModelStatus } from '@/components/GigaamModelManager';
+import { getInstalledGigaamModels } from '@/lib/gigaam';
 
 export interface RawModelInfo {
   name: string;
@@ -86,20 +86,13 @@ export function useTranscriptionModels(transcriptModelConfig: TranscriptModelCon
       setHasParakeetModel(false);
     }
 
-    // Offer GigaAM when its model is on disk
-    try {
-      const gigaam = await invoke<GigaamModelStatus>('gigaam_get_model_status');
-      if (gigaam.installed) {
-        allModels.push({
-          provider: 'gigaam' as const,
-          name: GIGAAM_MODEL_NAME,
-          displayName: '🇷🇺 GigaAM v3',
-          size_mb: gigaam.sizeMb,
-        });
-      }
-    } catch (err) {
-      console.error('Failed to fetch GigaAM model status:', err);
-    }
+    const gigaamModels = await getInstalledGigaamModels();
+    allModels.push(...gigaamModels.map(({ name, title, sizeMb }) => ({
+      provider: 'gigaam' as const,
+      name,
+      displayName: title,
+      size_mb: sizeMb,
+    })));
 
     // Offer the external speech service too, when the owner configured one
     try {
@@ -126,12 +119,8 @@ export function useTranscriptionModels(transcriptModelConfig: TranscriptModelCon
 
     // Try to match the configured model
     // Note: 'localWhisper' in config maps to 'whisper' provider in model list
-    const configuredMatch = allModels.find(
-      (m) =>
-        ((configuredProvider === 'localWhisper' || configuredProvider === 'whisper') && m.provider === 'whisper' && m.name === configuredModel) ||
-        (configuredProvider === 'parakeet' && m.provider === 'parakeet' && m.name === configuredModel)
-    );
     const normalizedProvider = configuredProvider === 'localWhisper' ? 'whisper' : configuredProvider;
+    const configuredMatch = allModels.find((model) => model.provider === normalizedProvider && model.name === configuredModel);
     const configuredProviderMatch = allModels.find((model) => model.provider === normalizedProvider);
 
     // Only set default model if user hasn't manually selected one

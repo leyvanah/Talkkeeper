@@ -141,20 +141,26 @@ async fn start_retranscription<R: Runtime>(
         meeting_id.clone(),
         meeting_folder_path,
         language,
-        model,
+        model.clone(),
         provider,
         initial_prompt,
         &mut batch_lease,
     )
     .await;
-    drop(batch_lease);
-
     // Unload the engine after the batch job (success, failure, or cancellation)
     if use_gigaam {
-        super::import::unload_gigaam_after_batch().await;
+        // A cancelled job can be returning from the wait for a recording, with
+        // its lease released. Another batch may have taken the engine meanwhile.
+        let _cleanup_guard = if batch_lease.is_none() {
+            Some(super::common::acquire_engine_lifecycle_lock().await)
+        } else {
+            None
+        };
+        super::import::unload_gigaam_after_batch(model.as_deref()).await;
     } else if !use_external {
         super::common::unload_engine_after_batch(use_parakeet).await;
     }
+    drop(batch_lease);
 
     // Guard will automatically clear flag on drop
     // No need for manual: RETRANSCRIPTION_IN_PROGRESS.store(false, Ordering::SeqCst);
@@ -594,7 +600,7 @@ async fn run_retranscription<R: Runtime>(
         None
     };
     let mut gigaam_engine = if use_gigaam {
-        Some(super::import::get_or_init_gigaam().await?)
+        Some(super::import::get_or_init_gigaam(model.as_deref()).await?)
     } else {
         None
     };
@@ -654,7 +660,7 @@ async fn run_retranscription<R: Runtime>(
                 *engine = get_or_init_parakeet(&app, model.as_deref()).await?;
             }
             if let Some(engine) = gigaam_engine.as_mut() {
-                *engine = super::import::get_or_init_gigaam().await?;
+                *engine = super::import::get_or_init_gigaam(model.as_deref()).await?;
             }
         }
         let segment_duration_sec = (segment.end_timestamp_ms - segment.start_timestamp_ms) / 1000.0;

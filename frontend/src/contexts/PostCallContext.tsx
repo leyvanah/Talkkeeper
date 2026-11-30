@@ -36,7 +36,7 @@ import { PostCallQuestion } from '@/components/MeetingDetails/PostCallQuestion';
 import type { RawModelInfo } from '@/hooks/useTranscriptionModels';
 import { isVisibleParakeetModel } from '@/lib/parakeet';
 import { externalSttLabel, type ExternalSttConfig } from '@/components/ExternalSttSettings';
-import { GIGAAM_MODEL_NAME, type GigaamModelStatus } from '@/components/GigaamModelManager';
+import { GIGAAM_V4_MODEL_NAME, getInstalledGigaamModels } from '@/lib/gigaam';
 import {
   chooseEnhancementModel,
   PROVIDER_LABELS,
@@ -104,9 +104,10 @@ async function resolveEnhancementModel(
   postCall: RequestedModel,
   live: RequestedModel | undefined,
 ): Promise<EnhancementChoice | null> {
-  const [whisperModels, parakeetModels] = await Promise.all([
+  const [whisperModels, parakeetModels, gigaamModels] = await Promise.all([
     invoke<RawModelInfo[]>('whisper_get_available_models').catch(() => []),
     invoke<RawModelInfo[]>('parakeet_get_available_models').catch(() => []),
+    getInstalledGigaamModels(),
   ]);
   const available: ModelChoice[] = [
     ...whisperModels
@@ -115,12 +116,8 @@ async function resolveEnhancementModel(
     ...parakeetModels
       .filter((model) => model.status === 'Available' && isVisibleParakeetModel(model.name))
       .map((model) => ({ provider: 'parakeet' as const, name: model.name })),
+    ...gigaamModels.map(({ name }) => ({ provider: 'gigaam' as const, name })),
   ];
-  // GigaAM can enhance as well, once its model is downloaded
-  const gigaam = await invoke<GigaamModelStatus>('gigaam_get_model_status').catch(() => null);
-  if (gigaam?.installed) {
-    available.push({ provider: 'gigaam' as const, name: GIGAAM_MODEL_NAME });
-  }
 
   // The external service has no downloaded model, but it can enhance too
   const externalConfig = await invoke<ExternalSttConfig>('api_get_external_stt_config')
@@ -348,7 +345,9 @@ export function PostCallProvider({ children }: { children: React.ReactNode }) {
     await startRetranscription({
       meetingId,
       meetingFolderPath: run.folderPath,
-      language: model.provider === 'parakeet' || language === 'auto' ? null : language || null,
+      language: model.provider === 'parakeet' || model.name === GIGAAM_V4_MODEL_NAME || language === 'auto'
+        ? null
+        : language || null,
       model: model.name,
       provider: model.provider,
     });

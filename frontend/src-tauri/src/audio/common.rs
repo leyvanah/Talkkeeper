@@ -128,18 +128,8 @@ async fn unload_both_stt_engines() {
             }
         }
     }
-    {
-        use crate::gigaam_engine::commands::GIGAAM_ENGINE;
-        let engine = {
-            let guard = GIGAAM_ENGINE.lock().unwrap_or_else(|e| e.into_inner());
-            guard.as_ref().cloned()
-        };
-        if let Some(e) = engine {
-            if e.is_model_loaded().await {
-                e.unload_model().await;
-                info!("Unloaded GigaAM model");
-            }
-        }
+    for engine in crate::gigaam_engine::commands::engines() {
+        engine.unload_model().await;
     }
 }
 

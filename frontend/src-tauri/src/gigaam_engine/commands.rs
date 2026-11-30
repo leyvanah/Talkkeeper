@@ -8,11 +8,13 @@ use std::sync::{Arc, Mutex};
 use tauri::{command, AppHandle, Emitter, Runtime};
 
 use super::engine::{
-    DownloadProgress, GigaamEngine, GigaamModelStatus, DOWNLOAD_CANCELLED_MESSAGE, MODEL_NAME,
+    DownloadProgress, GigaamEngine, GigaamModelStatus, ModelVersion, DOWNLOAD_CANCELLED_MESSAGE,
+    MODEL_NAME, V4_MODEL_NAME,
 };
 
 /// Global engine, created on first use.
 pub static GIGAAM_ENGINE: Mutex<Option<Arc<GigaamEngine>>> = Mutex::new(None);
+static GIGAAM_V4_ENGINE: Mutex<Option<Arc<GigaamEngine>>> = Mutex::new(None);
 
 static MODELS_DIR: Mutex<Option<PathBuf>> = Mutex::new(None);
 
@@ -35,24 +37,42 @@ fn engine() -> Option<Arc<GigaamEngine>> {
     GIGAAM_ENGINE.lock().unwrap().as_ref().cloned()
 }
 
-#[command]
-pub async fn gigaam_init() -> Result<(), String> {
-    let mut guard = GIGAAM_ENGINE.lock().unwrap();
-    if guard.is_some() {
-        return Ok(());
-    }
+pub(crate) fn engines() -> Vec<Arc<GigaamEngine>> {
+    [&GIGAAM_ENGINE, &GIGAAM_V4_ENGINE]
+        .into_iter()
+        .filter_map(|slot| slot.lock().unwrap_or_else(|e| e.into_inner()).clone())
+        .collect()
+}
 
+pub(crate) fn engine_for_model(model_name: Option<&str>) -> Result<Arc<GigaamEngine>, String> {
+    let (version, slot) = match model_name {
+        None | Some("" | MODEL_NAME) => (ModelVersion::V3, &GIGAAM_ENGINE),
+        Some(V4_MODEL_NAME) => (ModelVersion::V4, &GIGAAM_V4_ENGINE),
+        Some(name) => return Err(format!("Unknown GigaAM model: {name}")),
+    };
+    let mut guard = slot.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(engine) = guard.as_ref() {
+        return Ok(engine.clone());
+    }
     let models_dir = MODELS_DIR.lock().unwrap().clone();
-    let created = GigaamEngine::new_with_models_dir(models_dir)
-        .map_err(|e| format!("Failed to initialize GigaAM engine: {}", e))?;
-    *guard = Some(Arc::new(created));
-    Ok(())
+    let created = Arc::new(
+        GigaamEngine::for_version(models_dir, version)
+            .map_err(|e| format!("Failed to initialize GigaAM engine: {e}"))?,
+    );
+    *guard = Some(created.clone());
+    Ok(created)
 }
 
 #[command]
-pub async fn gigaam_get_model_status() -> Result<GigaamModelStatus, String> {
-    gigaam_init().await?;
-    let engine = engine().ok_or("GigaAM engine not initialized")?;
+pub async fn gigaam_init() -> Result<(), String> {
+    engine_for_model(None).map(|_| ())
+}
+
+#[command]
+pub async fn gigaam_get_model_status(
+    model_name: Option<String>,
+) -> Result<GigaamModelStatus, String> {
+    let engine = engine_for_model(model_name.as_deref())?;
     Ok(engine.status().await)
 }
 
@@ -106,14 +126,18 @@ pub async fn gigaam_unload_model() -> Result<bool, String> {
 }
 
 #[command]
-pub async fn gigaam_download_model<R: Runtime>(app_handle: AppHandle<R>) -> Result<(), String> {
-    gigaam_init().await?;
-    let engine = engine().ok_or("GigaAM engine not initialized")?;
+pub async fn gigaam_download_model<R: Runtime>(
+    app_handle: AppHandle<R>,
+    model_name: Option<String>,
+) -> Result<(), String> {
+    let name = model_name.as_deref().unwrap_or(MODEL_NAME);
+    let engine = engine_for_model(Some(name))?;
+    let progress_name = name.to_owned();
 
     let emitter = app_handle.clone();
     let _ = app_handle.emit(
         "gigaam-model-download-started",
-        serde_json::json!({ "modelName": MODEL_NAME }),
+        serde_json::json!({ "modelName": name }),
     );
 
     let result = engine
@@ -121,7 +145,7 @@ pub async fn gigaam_download_model<R: Runtime>(app_handle: AppHandle<R>) -> Resu
             let _ = emitter.emit(
                 "gigaam-model-download-progress",
                 serde_json::json!({
-                    "modelName": MODEL_NAME,
+                    "modelName": progress_name,
                     "progress": progress,
                 }),
             );
@@ -132,7 +156,7 @@ pub async fn gigaam_download_model<R: Runtime>(app_handle: AppHandle<R>) -> Resu
         Ok(()) => {
             let _ = app_handle.emit(
                 "gigaam-model-download-complete",
-                serde_json::json!({ "modelName": MODEL_NAME }),
+                serde_json::json!({ "modelName": name }),
             );
             Ok(())
         }
@@ -145,7 +169,7 @@ pub async fn gigaam_download_model<R: Runtime>(app_handle: AppHandle<R>) -> Resu
             };
             let _ = app_handle.emit(
                 event,
-                serde_json::json!({ "modelName": MODEL_NAME, "error": message }),
+                serde_json::json!({ "modelName": name, "error": message }),
             );
             Err(message)
         }
@@ -153,16 +177,14 @@ pub async fn gigaam_download_model<R: Runtime>(app_handle: AppHandle<R>) -> Resu
 }
 
 #[command]
-pub async fn gigaam_cancel_download() -> Result<(), String> {
-    if let Some(engine) = engine() {
-        engine.cancel_download();
-    }
+pub async fn gigaam_cancel_download(model_name: Option<String>) -> Result<(), String> {
+    engine_for_model(model_name.as_deref())?.cancel_download();
     Ok(())
 }
 
 #[command]
-pub async fn gigaam_delete_model() -> Result<(), String> {
-    gigaam_init().await?;
-    let engine = engine().ok_or("GigaAM engine not initialized")?;
+pub async fn gigaam_delete_model(model_name: Option<String>) -> Result<(), String> {
+    let engine = engine_for_model(model_name.as_deref())?;
+    let _guard = crate::audio::common::acquire_engine_lifecycle_lock().await;
     engine.delete_model().await.map_err(|e| e.to_string())
 }

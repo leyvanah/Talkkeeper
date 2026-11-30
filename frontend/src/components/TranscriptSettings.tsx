@@ -9,10 +9,11 @@ import { Label } from './ui/label';
 import { ModelManager } from './WhisperModelManager';
 import { ParakeetModelManager } from './ParakeetModelManager';
 import { ExternalSttSettings } from './ExternalSttSettings';
-import { GigaamModelManager, GIGAAM_MODEL_NAME, type GigaamModelStatus } from './GigaamModelManager';
+import { GigaamModelManager } from './GigaamModelManager';
 import type { RawModelInfo } from '@/hooks/useTranscriptionModels';
 import { isVisibleParakeetModel } from '@/lib/parakeet';
 import { logFailure, toastFailure } from '@/lib/failure';
+import { GIGAAM_MODEL_NAME, GIGAAM_V4_MODEL_NAME, getInstalledGigaamModels } from '@/lib/gigaam';
 import { recommendedLiveModel, recommendedPostCallModel } from '@/lib/recording-options';
 import { useAppLocale } from '@/contexts/LocaleContext';
 
@@ -78,7 +79,7 @@ export function TranscriptSettings({ transcriptModelConfig, setTranscriptModelCo
         const [whisperModels, parakeetModels, gigaam] = await Promise.all([
             invoke<RawModelInfo[]>('whisper_get_available_models').catch(() => []),
             invoke<RawModelInfo[]>('parakeet_get_available_models').catch(() => []),
-            invoke<GigaamModelStatus>('gigaam_get_model_status').catch(() => null),
+            getInstalledGigaamModels(),
         ]);
         setInstalledModels([
             ...parakeetModels
@@ -87,12 +88,11 @@ export function TranscriptSettings({ transcriptModelConfig, setTranscriptModelCo
             ...whisperModels
                 .filter((model) => model.status === 'Available')
                 .map((model) => ({ provider: 'whisper' as const, name: model.name })),
-            ...(gigaam?.installed ? [{ provider: 'gigaam' as const, name: GIGAAM_MODEL_NAME }] : []),
+            ...gigaam.map(({ name }) => ({ provider: 'gigaam' as const, name })),
         ]);
         setInstalledModelsLoaded(true);
     }, []);
 
-    // GigaAM is downloaded in its own card above; the post-call card follows it.
     useEffect(() => {
         const pending = listen('gigaam-model-download-complete', () => void refreshInstalledModels());
         return () => {
@@ -251,7 +251,7 @@ export function TranscriptSettings({ transcriptModelConfig, setTranscriptModelCo
 
     const installedWhisperModels = installedModels.filter((model) => model.provider === 'whisper');
     const installedParakeetModel = installedModels.find((model) => model.provider === 'parakeet');
-    const installedGigaamModel = installedModels.find((model) => model.provider === 'gigaam');
+    const installedGigaamModel = installedModels.find((model) => model.name === GIGAAM_MODEL_NAME);
     const liveWhisperModel = installedWhisperModels.find((model) => model.name === transcriptModelConfig.model)
         || (postCallConfig.provider === 'whisper'
             ? installedWhisperModels.find((model) => model.name === postCallConfig.model)
@@ -266,11 +266,14 @@ export function TranscriptSettings({ transcriptModelConfig, setTranscriptModelCo
         : postCallConfig.model;
     const postCallWhisperModel = installedWhisperModels.find((model) => model.name === effectivePostCallModel)
         || installedWhisperModels[0];
+    const postCallGigaamName = effectivePostCallModel || GIGAAM_MODEL_NAME;
+    const gigaamV4Selected = effectivePostCallProvider === 'gigaam' && postCallGigaamName === GIGAAM_V4_MODEL_NAME;
+    const gigaamV3Selected = effectivePostCallProvider === 'gigaam' && postCallGigaamName === GIGAAM_MODEL_NAME;
     // Chosen for post-call but not on disk: the enhancement falls back to another model.
     const postCallModelMissing = !isLoadingPostCall && installedModelsLoaded && (
         (effectivePostCallProvider === 'whisper' && !postCallWhisperModel)
         || (effectivePostCallProvider === 'parakeet' && !installedParakeetModel)
-        || (effectivePostCallProvider === 'gigaam' && !installedGigaamModel));
+        || (effectivePostCallProvider === 'gigaam' && !installedModels.some((model) => model.name === postCallGigaamName)));
     const whisperIsActive = uiProvider === 'localWhisper' || postCallConfig.provider === 'whisper';
     const openWhisperManager = () => {
         setWhisperManagerOpen(true);
@@ -404,6 +407,8 @@ export function TranscriptSettings({ transcriptModelConfig, setTranscriptModelCo
 
                 <GigaamModelManager
                     isSelected={uiProvider === 'gigaam'}
+                    deleteBlocked={gigaamV3Selected}
+                    onDeleted={() => void refreshInstalledModels()}
                     disabled={isSavingLive}
                     onSelect={(modelName) => saveLiveConfig('gigaam', modelName)}
                     recommended={recommendedLive === 'gigaam'}
@@ -539,12 +544,12 @@ export function TranscriptSettings({ transcriptModelConfig, setTranscriptModelCo
                 </div>
 
                 <div
-                    className={`space-y-3 rounded-xl border p-4 transition-colors ${installedGigaamModel && !isLoadingPostCall && !isSavingPostCall ? 'cursor-pointer hover:border-[var(--af-accent)]' : ''} ${effectivePostCallProvider === 'gigaam'
+                    className={`space-y-3 rounded-xl border p-4 transition-colors ${installedGigaamModel && !isLoadingPostCall && !isSavingPostCall ? 'cursor-pointer hover:border-[var(--af-accent)]' : ''} ${gigaamV3Selected
                     ? 'border-[var(--af-accent)] bg-[var(--af-accent-soft)] ring-1 ring-blue-500/20'
                     : 'border-[var(--af-border-strong)] bg-[var(--af-panel-2)]'}`}
                     role={installedGigaamModel ? 'button' : undefined}
                     tabIndex={installedGigaamModel ? 0 : undefined}
-                    aria-pressed={effectivePostCallProvider === 'gigaam'}
+                    aria-pressed={gigaamV3Selected}
                     onClick={() => {
                         if (installedGigaamModel && !isLoadingPostCall && !isSavingPostCall) {
                             void savePostCallConfig({ provider: 'gigaam', model: installedGigaamModel.name });
@@ -578,7 +583,7 @@ export function TranscriptSettings({ transcriptModelConfig, setTranscriptModelCo
                                 </p>
                             </div>
                         </div>
-                        {effectivePostCallProvider === 'gigaam' ? (
+                        {gigaamV3Selected ? (
                             <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-blue-500/40 bg-blue-500/10 px-2.5 py-1 text-xs font-medium text-blue-400">
                                 <CheckCircle2 className="h-3.5 w-3.5" /> {t('selectedForPostCall')}
                             </span>
@@ -591,6 +596,14 @@ export function TranscriptSettings({ transcriptModelConfig, setTranscriptModelCo
                         )}
                     </div>
                 </div>
+
+                <GigaamModelManager
+                    version="v4"
+                    isSelected={gigaamV4Selected}
+                    disabled={isLoadingPostCall || isSavingPostCall}
+                    onSelect={(model) => savePostCallConfig({ provider: 'gigaam', model })}
+                    onDeleted={() => void refreshInstalledModels()}
+                />
 
                 <div className="min-h-5 space-y-2 text-xs">
                     {postCallModelMissing ? (

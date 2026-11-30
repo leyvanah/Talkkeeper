@@ -8,22 +8,14 @@ import { Progress } from './ui/progress';
 import { logFailure } from '@/lib/failure';
 import { useDiskSpaceText } from '@/hooks/useDiskSpaceText';
 import { useConfirmModelDelete } from '@/hooks/useConfirmModelDelete';
+import { GIGAAM_MODELS, type GigaamModelStatus } from '@/lib/gigaam';
 
-export const GIGAAM_MODEL_NAME = 'gigaam-v3-e2e-rnnt-int8';
-
-export interface GigaamModelStatus {
-    name: string;
-    installed: boolean;
-    partial: boolean;
-    downloading: boolean;
-    progress: number;
-    loaded: boolean;
-    sizeMb: number;
-    path: string;
+interface ModelEvent {
+    modelName: string;
+    error?: string;
 }
 
-interface DownloadProgressPayload {
-    modelName: string;
+interface DownloadProgressPayload extends ModelEvent {
     progress: {
         downloadedMb: number;
         totalMb: number;
@@ -33,15 +25,22 @@ interface DownloadProgressPayload {
 }
 
 interface GigaamModelManagerProps {
+    version?: 'v3' | 'v4';
     isSelected: boolean;
     disabled?: boolean;
+    deleteBlocked?: boolean;
+    onDeleted?: () => void;
     onSelect: (modelName: string) => void | Promise<unknown>;
     /** The one model this list recommends; the card then says so instead of its own label. */
     recommended?: boolean;
 }
 
-export function GigaamModelManager({ isSelected, disabled, onSelect, recommended }: GigaamModelManagerProps) {
+export function GigaamModelManager({
+    version = 'v3', isSelected, disabled, deleteBlocked, onDeleted, onSelect, recommended,
+}: GigaamModelManagerProps) {
     const t = useTranslations('settings');
+    const postCall = version === 'v4';
+    const model = GIGAAM_MODELS[version];
     const diskSpaceText = useDiskSpaceText();
     const confirmDelete = useConfirmModelDelete();
     const [status, setStatus] = useState<GigaamModelStatus | null>(null);
@@ -52,15 +51,15 @@ export function GigaamModelManager({ isSelected, disabled, onSelect, recommended
 
     const refreshStatus = useCallback(async () => {
         try {
-            const next = await invoke<GigaamModelStatus>('gigaam_get_model_status');
+            const next = await invoke<GigaamModelStatus>('gigaam_get_model_status', { modelName: model.name });
             setStatus(next);
             setIsDownloading(next.downloading);
-            if (!next.downloading) setPercent(next.installed ? 100 : 0);
+            setPercent(next.progress);
         } catch (statusError) {
             console.error('Failed to read GigaAM model status:', statusError);
             setError(t('gigaamStatusFailed'));
         }
-    }, [t]);
+    }, [model.name, t]);
 
     useEffect(() => {
         void refreshStatus();
@@ -69,22 +68,27 @@ export function GigaamModelManager({ isSelected, disabled, onSelect, recommended
     useEffect(() => {
         const listeners: Promise<UnlistenFn>[] = [
             listen<DownloadProgressPayload>('gigaam-model-download-progress', (event) => {
+                if (event.payload.modelName !== model.name) return;
+                setIsDownloading(true);
                 setPercent(event.payload.progress.percent);
                 setSpeed(event.payload.progress.speedMbps);
             }),
-            listen('gigaam-model-download-complete', () => {
+            listen<ModelEvent>('gigaam-model-download-complete', (event) => {
+                if (event.payload.modelName !== model.name) return;
                 setIsDownloading(false);
                 setSpeed(null);
                 void refreshStatus();
             }),
-            listen<{ error?: string }>('gigaam-model-download-failed', (event) => {
+            listen<ModelEvent>('gigaam-model-download-failed', (event) => {
+                if (event.payload.modelName !== model.name) return;
                 setIsDownloading(false);
                 setSpeed(null);
                 logFailure('gigaam-model-download', event.payload?.error);
                 setError(diskSpaceText(event.payload?.error) ?? t('gigaamDownloadFailed'));
                 void refreshStatus();
             }),
-            listen('gigaam-model-download-cancelled', () => {
+            listen<ModelEvent>('gigaam-model-download-cancelled', (event) => {
+                if (event.payload.modelName !== model.name) return;
                 setIsDownloading(false);
                 setSpeed(null);
                 void refreshStatus();
@@ -96,23 +100,26 @@ export function GigaamModelManager({ isSelected, disabled, onSelect, recommended
                 void pending.then((unlisten) => unlisten());
             });
         };
-    }, [diskSpaceText, refreshStatus, t]);
+    }, [diskSpaceText, model.name, refreshStatus, t]);
 
     const startDownload = async () => {
         setError(null);
         setIsDownloading(true);
         setPercent(status?.partial ? percent : 0);
         try {
-            await invoke('gigaam_download_model');
+            await invoke('gigaam_download_model', { modelName: model.name });
         } catch (downloadError) {
-            // The failure event already carries the message; ignore the rejection
-            console.error('GigaAM download failed:', downloadError);
+            if (!String(downloadError).includes('Download cancelled by user')) {
+                setError(diskSpaceText(downloadError) ?? t('gigaamDownloadFailed'));
+            }
+        } finally {
+            await refreshStatus();
         }
     };
 
     const cancelDownload = async () => {
         try {
-            await invoke('gigaam_cancel_download');
+            await invoke('gigaam_cancel_download', { modelName: model.name });
         } catch (cancelError) {
             console.error('Failed to cancel the GigaAM download:', cancelError);
         }
@@ -121,8 +128,9 @@ export function GigaamModelManager({ isSelected, disabled, onSelect, recommended
     const deleteModel = async () => {
         setError(null);
         try {
-            await invoke('gigaam_delete_model');
+            await invoke('gigaam_delete_model', { modelName: model.name });
             await refreshStatus();
+            onDeleted?.();
         } catch (deleteError) {
             logFailure('gigaam-model-delete', deleteError);
             setError(t('gigaamDeleteFailed'));
@@ -130,6 +138,8 @@ export function GigaamModelManager({ isSelected, disabled, onSelect, recommended
     };
 
     const installed = status?.installed ?? false;
+    const sizeMb = status?.sizeMb ?? model.sizeMb;
+    const canDelete = !isSelected && !deleteBlocked;
     const canSelect = installed && !disabled && !isSelected && !isDownloading;
 
     return (
@@ -144,12 +154,12 @@ export function GigaamModelManager({ isSelected, disabled, onSelect, recommended
             tabIndex={canSelect ? 0 : undefined}
             aria-pressed={isSelected}
             onClick={() => {
-                if (canSelect) void onSelect(GIGAAM_MODEL_NAME);
+                if (canSelect) void onSelect(model.name);
             }}
             onKeyDown={(event) => {
                 if (canSelect && (event.key === 'Enter' || event.key === ' ')) {
                     event.preventDefault();
-                    void onSelect(GIGAAM_MODEL_NAME);
+                    void onSelect(model.name);
                 }
             }}
         >
@@ -158,25 +168,25 @@ export function GigaamModelManager({ isSelected, disabled, onSelect, recommended
                     <Languages className="mt-0.5 h-5 w-5 shrink-0 text-sky-400" />
                     <div>
                         <div className="flex flex-wrap items-center gap-2">
-                            <h4 className="font-semibold">GigaAM v3</h4>
+                            <h4 className="font-semibold">{model.title}</h4>
                             {recommended ? (
                                 <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-emerald-500">
                                     {t('badgeRecommendedLive')}
                                 </span>
-                            ) : (
+                            ) : !postCall ? (
                                 <span className="rounded-full bg-sky-500/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-sky-400">
                                     {t('gigaamBadge')}
                                 </span>
-                            )}
+                            ) : null}
                         </div>
                         <p className="mt-1 text-sm text-[var(--af-text-2)]">
-                            {t('gigaamDescription')}
+                            {t(postCall ? 'gigaamV4Description' : 'gigaamDescription')}
                         </p>
                     </div>
                 </div>
                 {isSelected ? (
                     <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-blue-500/40 bg-blue-500/10 px-2.5 py-1 text-xs font-medium text-blue-400">
-                        <CheckCircle2 className="h-3.5 w-3.5" /> {t('selectedForLive')}
+                        <CheckCircle2 className="h-3.5 w-3.5" /> {t(postCall ? 'selectedForPostCall' : 'selectedForLive')}
                     </span>
                 ) : installed ? (
                     <span className="rounded-full border border-[var(--af-border-strong)] px-2.5 py-1 text-xs font-medium text-[var(--af-text-2)]">
@@ -184,7 +194,7 @@ export function GigaamModelManager({ isSelected, disabled, onSelect, recommended
                     </span>
                 ) : (
                     <span className="text-xs text-[var(--af-text-3)]">
-                        {t('gigaamSizeHint', { size: status?.sizeMb ?? 215 })}
+                        {t('gigaamSizeHint', { size: sizeMb })}
                     </span>
                 )}
             </div>
@@ -215,15 +225,15 @@ export function GigaamModelManager({ isSelected, disabled, onSelect, recommended
                     <div className="flex flex-wrap items-center gap-2">
                         <span className="inline-flex items-center gap-1.5 text-xs text-emerald-500">
                             <CheckCircle2 className="h-3.5 w-3.5" />
-                            {t('gigaamInstalled', { size: status?.sizeMb ?? 215 })}
+                            {t('gigaamInstalled', { size: sizeMb })}
                         </span>
                         <Button
                             type="button"
                             variant="outline"
                             size="sm"
-                            onClick={() => confirmDelete.ask('GigaAM v3', status?.sizeMb ?? 215, deleteModel)}
-                            disabled={isSelected}
-                            title={isSelected ? t('gigaamDeleteBlocked') : undefined}
+                            onClick={() => confirmDelete.ask(model.title, sizeMb, deleteModel)}
+                            disabled={!canDelete || disabled}
+                            title={!canDelete ? t('gigaamDeleteBlocked') : undefined}
                         >
                             <Trash2 className="mr-1.5 h-3.5 w-3.5" />
                             {t('gigaamDelete')}
@@ -238,7 +248,7 @@ export function GigaamModelManager({ isSelected, disabled, onSelect, recommended
                         )}
                         {status?.partial
                             ? t('gigaamResumeDownload')
-                            : t('gigaamDownload', { size: status?.sizeMb ?? 215 })}
+                            : t('gigaamDownload', { size: sizeMb })}
                     </Button>
                 )}
 

@@ -28,6 +28,7 @@ import { useTranscriptionModels, ModelOption } from '@/hooks/useTranscriptionMod
 import { toastFailure } from '@/lib/failure';
 import { ConfirmAction, type ConfirmRequest } from '@/components/ui/confirm-action';
 import { retranscriptionText } from '@/lib/rerun-outcome';
+import { GIGAAM_V4_MODEL_NAME } from '@/lib/gigaam';
 
 interface RetranscribeDialogProps {
   open: boolean;
@@ -109,13 +110,14 @@ export function RetranscribeDialog({
     const name = selectedModelKey.slice(colonIndex + 1);
     return availableModels.find(m => m.provider === provider && m.name === name);
   }, [selectedModelKey, availableModels]);
-  const isParakeetModel = selectedModelDetails?.provider === 'parakeet';
+  const isGigaamV4 = selectedModelDetails?.name === GIGAAM_V4_MODEL_NAME;
+  const usesAutomaticLanguage = selectedModelDetails?.provider === 'parakeet' || isGigaamV4;
 
   useEffect(() => {
-    if (isParakeetModel && selectedLang !== 'auto') {
+    if (usesAutomaticLanguage && selectedLang !== 'auto') {
       setSelectedLang('auto');
     }
-  }, [isParakeetModel, selectedLang]);
+  }, [usesAutomaticLanguage, selectedLang]);
 
   // Reset state only when dialog transitions from closed to open
   // This prevents re-initialization when config changes while dialog is already open
@@ -163,7 +165,7 @@ export function RetranscribeDialog({
     setError(null);
 
     try {
-      const languageToSend = isParakeetModel ? null : selectedLang === 'auto' ? null : selectedLang;
+      const languageToSend = usesAutomaticLanguage || selectedLang === 'auto' ? null : selectedLang;
 
       // Settles when the job does, wherever the owner happens to be by then.
       const completion = startRetranscription({
@@ -172,8 +174,8 @@ export function RetranscribeDialog({
         language: languageToSend,
         model: selectedModelDetails?.name || null,
         provider: selectedModelDetails?.provider || null,
-        vocabularyTerms: isParakeetModel ? null : vocabularyTerms.trim() || null,
-        vocabularyScope: isParakeetModel ? null : vocabularyScope,
+        vocabularyTerms: usesAutomaticLanguage ? null : vocabularyTerms.trim() || null,
+        vocabularyScope: usesAutomaticLanguage ? null : vocabularyScope,
       });
 
       // Asking for the work is the whole reason this dialog exists; once it is
@@ -272,7 +274,7 @@ export function RetranscribeDialog({
 
         <div className="space-y-4 py-4">
           {!isProcessing && !error && (
-            !isParakeetModel ? (
+            !usesAutomaticLanguage ? (
               <div className="space-y-3">
                 <div className="flex items-center gap-2">
                   <Globe className="h-4 w-4 text-muted-foreground" />
@@ -301,7 +303,7 @@ export function RetranscribeDialog({
                   <span className="text-sm font-medium">{t('retranscribeLanguage')}</span>
                 </div>
                 <p className="text-xs text-muted-foreground">
-                  {t('retranscribeParakeetLanguageHint')}
+                  {isGigaamV4 ? tc('gigaamV4LanguageHint') : t('retranscribeParakeetLanguageHint')}
                 </p>
               </div>
             )
@@ -380,7 +382,7 @@ export function RetranscribeDialog({
             </div>
           )}
 
-          {!isProcessing && !error && !isParakeetModel && (
+          {!isProcessing && !error && !usesAutomaticLanguage && (
             <div className="space-y-3 rounded-lg border border-border p-3">
               <div className="flex items-center gap-2">
                 <BookOpen className="h-4 w-4 text-muted-foreground" />

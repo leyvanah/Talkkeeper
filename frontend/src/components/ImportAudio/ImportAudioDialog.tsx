@@ -38,6 +38,7 @@ import { useRouter } from 'next/navigation';
 import { useSidebar } from '../Sidebar/SidebarProvider';
 import { LANGUAGES } from '@/constants/languages';
 import { useTranscriptionModels, ModelOption } from '@/hooks/useTranscriptionModels';
+import { GIGAAM_V4_MODEL_NAME } from '@/lib/gigaam';
 
 
 interface ImportAudioDialogProps {
@@ -183,13 +184,14 @@ export function ImportAudioDialog({
     const name = selectedModelKey.slice(colonIndex + 1);
     return availableModels.find((m) => m.provider === provider && m.name === name);
   }, [selectedModelKey, availableModels]);
-  const isParakeetModel = selectedModel?.provider === 'parakeet';
+  const isGigaamV4 = selectedModel?.name === GIGAAM_V4_MODEL_NAME;
+  const usesAutomaticLanguage = selectedModel?.provider === 'parakeet' || isGigaamV4;
 
   useEffect(() => {
-    if (isParakeetModel && selectedLang !== 'auto') {
+    if (usesAutomaticLanguage && selectedLang !== 'auto') {
       setSelectedLang('auto');
     }
-  }, [isParakeetModel, selectedLang]);
+  }, [usesAutomaticLanguage, selectedLang]);
 
   const handleSelectFile = async () => {
     const info = await selectFile();
@@ -205,7 +207,7 @@ export function ImportAudioDialog({
     await startImport(
       fileInfo.path,
       title || fileInfo.filename,
-      isParakeetModel ? null : selectedLang === 'auto' ? null : selectedLang,
+      usesAutomaticLanguage || selectedLang === 'auto' ? null : selectedLang,
       selectedModel?.name || null,
       selectedModel?.provider || null
     );
@@ -358,7 +360,7 @@ export function ImportAudioDialog({
                   {showAdvanced && (
                     <div className="p-3 pt-0 space-y-4 border-t">
                       {/* Language selector */}
-                      {!isParakeetModel ? (
+                      {!usesAutomaticLanguage ? (
                         <div className="space-y-2">
                           <div className="flex items-center gap-2">
                             <Globe className="h-4 w-4 text-muted-foreground" />
@@ -384,7 +386,7 @@ export function ImportAudioDialog({
                             <span className="text-sm font-medium">{t('importLanguage')}</span>
                           </div>
                           <p className="text-xs text-muted-foreground">
-                            {t('importParakeetLanguageNote')}
+                            {isGigaamV4 ? tc('gigaamV4LanguageHint') : t('importParakeetLanguageNote')}
                           </p>
                         </div>
                       )}

@@ -160,13 +160,7 @@ impl GigaamModel {
             )));
         };
 
-        log::info!("Loading GigaAM graph {}", path.display());
-        let builder = Session::builder()?
-            .with_optimization_level(GraphOptimizationLevel::Level3)?
-            .with_execution_providers(vec![CPUExecutionProvider::default().build()])?;
-        let session = crate::onnx_threads::budget(builder, role)?.commit_from_file(path)?;
-
-        Ok(session)
+        open_session(&path, role)
     }
 
     /// `token id` per line, with the sentencepiece marker turned into a space.
@@ -413,6 +407,14 @@ impl GigaamModel {
 
         Ok(self.detokenize(&tokens, &timestamps))
     }
+}
+
+pub(super) fn open_session(path: &Path, role: Role) -> Result<Session, GigaamError> {
+    log::info!("Loading GigaAM graph {}", path.display());
+    let builder = Session::builder()?
+        .with_optimization_level(GraphOptimizationLevel::Level3)?
+        .with_execution_providers(vec![CPUExecutionProvider::default().build()])?;
+    Ok(crate::onnx_threads::budget(builder, role)?.commit_from_file(path)?)
 }
 
 #[cfg(test)]

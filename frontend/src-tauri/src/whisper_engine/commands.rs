@@ -263,17 +263,14 @@ pub async fn get_local_stack_status() -> Result<serde_json::Value, String> {
         }
     };
 
-    let (gigaam_loaded, gigaam_model) = {
-        use crate::gigaam_engine::commands::GIGAAM_ENGINE;
-        let engine = {
-            let guard = GIGAAM_ENGINE.lock().unwrap_or_else(|e| e.into_inner());
-            guard.as_ref().cloned()
-        };
-        match engine {
-            Some(e) => (e.is_model_loaded().await, e.get_current_model().await),
-            None => (false, None),
+    let mut gigaam_models = Vec::new();
+    for engine in crate::gigaam_engine::commands::engines() {
+        if let Some(model) = engine.get_current_model().await {
+            gigaam_models.push(model);
         }
-    };
+    }
+    let gigaam_loaded = !gigaam_models.is_empty();
+    let gigaam_model = gigaam_loaded.then(|| gigaam_models.join(", "));
 
     let recording = crate::audio::recording_commands::is_recording().await;
     let models_dir = crate::paths::models_dir();
