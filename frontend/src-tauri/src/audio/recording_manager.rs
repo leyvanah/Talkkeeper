@@ -14,6 +14,7 @@ use super::recording_state::{RecordingState, AudioChunk, DeviceType as Recording
 use super::pipeline::AudioPipelineManager;
 use super::stream::AudioStreamManager;
 use super::recording_saver::RecordingSaver;
+use super::recording_reminder::RecordingReminder;
 use super::device_monitor::{AudioDeviceMonitor, DeviceEvent, DeviceMonitorType};
 
 /// Stream manager type enumeration
@@ -27,6 +28,7 @@ pub struct RecordingManager {
     stream_manager: AudioStreamManager,
     pipeline_manager: AudioPipelineManager,
     recording_saver: RecordingSaver,
+    pub(super) reminder: RecordingReminder,
     device_monitor: Option<AudioDeviceMonitor>,
     device_event_receiver: Option<mpsc::UnboundedReceiver<DeviceEvent>>,
     /// Microphone, system: the source was the Windows default when the
@@ -51,6 +53,7 @@ impl RecordingManager {
             stream_manager,
             pipeline_manager,
             recording_saver: RecordingSaver::new(),
+            reminder: RecordingReminder::new(),
             device_monitor: Some(device_monitor),
             device_event_receiver: Some(device_event_receiver),
             follows_default: [false, false],

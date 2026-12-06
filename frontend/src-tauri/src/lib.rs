@@ -529,6 +529,7 @@ pub fn run() {
             tauri::async_runtime::spawn(async move {
                 let _ = audio::recording_preferences::load_recording_preferences(&app_for_prefs).await;
             });
+            audio::recording_reminder::start_monitor(_app.handle().clone());
 
             // Set models directory (install-local, portable storage location)
             whisper_engine::commands::set_models_directory(&_app.handle());
@@ -735,6 +736,8 @@ pub fn run() {
             audio::recording_commands::set_microphone_muted,
             audio::recording_commands::set_system_audio_muted,
             audio::recording_commands::get_recording_state,
+            audio::recording_commands::pending_recording_reminder,
+            audio::recording_commands::answer_recording_reminder,
             audio::transcript_journal::list_unsaved_recordings,
             audio::transcript_journal::discard_unsaved_transcript,
             audio::orphan_recordings::restore_recording_without_meeting,

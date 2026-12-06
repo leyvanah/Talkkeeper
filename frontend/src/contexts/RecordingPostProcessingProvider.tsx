@@ -6,6 +6,7 @@ import { listen } from '@tauri-apps/api/event';
 import { invoke } from '@tauri-apps/api/core';
 import { useRecordingStop } from '@/hooks/useRecordingStop';
 import { QuitWhileRecordingDialog } from '@/components/QuitWhileRecordingDialog';
+import { LongRecordingReminder } from '@/components/LongRecordingReminder';
 import { toast } from 'sonner';
 import { toastFailure } from '@/lib/failure';
 
@@ -188,6 +189,7 @@ export function RecordingPostProcessingProvider({ children }: { children: React.
     <>
       {children}
       <QuitWhileRecordingDialog open={quitAsked} onClose={() => setQuitAsked(false)} />
+      <LongRecordingReminder />
     </>
   );
 }

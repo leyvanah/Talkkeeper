@@ -12,6 +12,7 @@ use std::sync::{
 };
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 use tokio::task::JoinHandle;
+use uuid::Uuid;
 
 use super::{
     get_device_and_config,
@@ -341,6 +342,7 @@ pub async fn start_recording_with_meeting_name<R: Runtime>(
             Ok(prefs) => {
                 info!("📋 Loaded recording preferences: auto_save={}, preferred_mic={:?}, preferred_system={:?}",
                       prefs.auto_save, prefs.preferred_mic_device, prefs.preferred_system_device);
+                manager.reminder.set_enabled(prefs.long_recording_reminder);
                 (
                     prefs.auto_save,
                     prefs.preferred_mic_device,
@@ -608,6 +610,7 @@ pub async fn start_recording_with_meeting_name<R: Runtime>(
 
     // Update tray menu to reflect recording state
     crate::tray::update_tray_menu(&app);
+    super::recording_reminder::recording_started();
 
     info!("✅ Recording started successfully with async-first approach");
     drop(engine_lifecycle_guard);
@@ -750,6 +753,7 @@ pub async fn start_recording_with_devices_and_meeting<R: Runtime>(
         }
     };
     let auto_save = keeps_audio(preferences.auto_save, live);
+    manager.reminder.set_enabled(preferences.long_recording_reminder);
     manager.set_recordings_folder(preferences.save_folder);
 
     // Always ensure a meeting name is set so incremental saver initializes
@@ -867,6 +871,7 @@ pub async fn start_recording_with_devices_and_meeting<R: Runtime>(
 
     // Update tray menu to reflect recording state
     crate::tray::update_tray_menu(&app);
+    super::recording_reminder::recording_started();
 
     info!("✅ Recording started with custom devices using async-first approach");
     drop(engine_lifecycle_guard);
@@ -893,6 +898,43 @@ pub async fn stop_recording_from_compact<R: Runtime>(
     let _recording_lifecycle = RECORDING_LIFECYCLE_LOCK.lock().await;
     let _engine_lifecycle_guard = engine_for_stopping().await;
     stop_recording_inner(app, args, true).await
+}
+
+#[tauri::command]
+pub(crate) fn pending_recording_reminder() -> Option<super::recording_reminder::ReminderPrompt> {
+    with_recording_manager(|manager| manager.reminder.pending().map(|pending| pending.prompt()))
+        .flatten()
+}
+
+#[tauri::command]
+pub async fn answer_recording_reminder<R: Runtime>(
+    app: AppHandle<R>,
+    id: Uuid,
+    keep_recording: bool,
+    suppress: bool,
+) -> Result<(), String> {
+    let _recording_lifecycle = RECORDING_LIFECYCLE_LOCK.lock().await;
+    let stop = with_recording_manager(|manager| {
+        let pending = manager.reminder.pending().filter(|pending| pending.id == id)?;
+        let expired = pending.expired_at(tokio::time::Instant::now());
+        if keep_recording && !expired {
+            let active_seconds = manager.get_active_recording_duration().unwrap_or_default();
+            manager.reminder.continue_recording(active_seconds, suppress);
+            return None;
+        }
+        Some(expired)
+    })
+    .flatten();
+
+    // A reply from an old window must never stop a different recording.
+    if let Some(expired) = stop {
+        if expired {
+            info!("Long recording reminder timed out; stopping the recording");
+        }
+        let _engine_lifecycle_guard = engine_for_stopping().await;
+        stop_recording_inner(app, RecordingArgs { save_path: String::new() }, false).await?;
+    }
+    Ok(())
 }
 
 /// Stopping a recording with live text finishes its recognition and lets the
@@ -932,6 +974,8 @@ async fn stop_recording_inner<R: Runtime>(
         return Ok(StopOutcome::AlreadyStopping);
     }
     let _stop_guard = StopGuard;
+
+    let _ = app.emit_to("main", super::recording_reminder::EVENT, ());
 
     // Rust owns teardown. This is independent of webview event delivery and is
     // serialized against duplicate/queued minimize callbacks.

@@ -1049,7 +1049,9 @@
     "ownSpeechDetectorUnavailable": "Works only when the app removes the echo, and only on Windows.",
     "liveTextTitle": "Live transcript while recording",
     "liveTextDescription": "Text appears on screen as you record. Turn it off to record only sound, like a dictaphone: the processor is left alone during the recording and the text is made afterwards. If recognition is busy with another recording, a new one starts this way on its own.",
-    "liveTextLockedReason": "Cannot be turned off while sound is not saved: the meeting would be empty."
+    "liveTextLockedReason": "Cannot be turned off while sound is not saved: the meeting would be empty.",
+    "longRecordingReminderTitle": "Forgotten recording protection",
+    "longRecordingReminderDescription": "Talkkeeper asks whether to continue every two hours of active recording. If you do not answer within a minute, it stops recording and saves the meeting."
   },
   "person": {
     "overviewPrompt": "Write a concise overview of this person based only on their meeting records: which topics recur, what has changed recently, and what is still open. Cite the meeting title and date for every substantive point, and keep what the records say apart from inference. Answer in English.",
@@ -1385,6 +1387,14 @@
     "modelDownloadFailedToast": "Download failed: {model}",
     "audioSaveFailed": "Some or all meeting audio could not be saved. The transcript will still be kept.",
     "recordingCaptureFailed": "Recording stopped: audio capture was lost. Check the microphone and output device and start recording again.",
+    "longRecordingReminderTitle": "Recording in progress",
+    "longRecordingReminderQuestion": "This conversation is still being recorded. Would you like to continue?",
+    "longRecordingReminderCountdown": "Recording will stop in {seconds, plural, one {# second} other {# seconds}}.",
+    "longRecordingReminderStopping": "Stopping the recording…",
+    "longRecordingReminderSuppress": "Don't ask again for this recording",
+    "longRecordingReminderNo": "No",
+    "longRecordingReminderYes": "Yes",
+    "longRecordingReminderFailed": "Could not respond to the recording reminder.",
     "quitDuringRecordingTitle": "Recording in progress",
     "quitDuringRecordingDescription": "Stop the recording and quit? The meeting is saved just as with the Stop button, then Talkkeeper closes.",
     "quitDuringRecordingStop": "Stop and quit",
