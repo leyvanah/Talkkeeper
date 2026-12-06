@@ -36,6 +36,7 @@ export interface RecordingPreferences {
   own_speech_detector?: boolean;
   /** Recognise speech while recording; off, a recording is only sound. */
   live_transcription?: boolean;
+  long_recording_reminder?: boolean;
 }
 
 interface RecordingSettingsProps {
@@ -105,6 +106,7 @@ export function RecordingSettings({ onSave }: RecordingSettingsProps) {
     echo_mode: 'windows',
     own_speech_detector: false,
     live_transcription: true,
+    long_recording_reminder: true,
   });
   // What the settings hold: as loaded, then as last written. A failed save
   // puts the screen back to this.
@@ -180,6 +182,12 @@ export function RecordingSettings({ onSave }: RecordingSettingsProps) {
 
   const handleLiveTranscriptionToggle = async (enabled: boolean) => {
     const newPreferences = { ...preferences, live_transcription: enabled };
+    setPreferences(newPreferences);
+    await savePreferences(newPreferences, 'setting');
+  };
+
+  const handleLongRecordingReminderToggle = async (enabled: boolean) => {
+    const newPreferences = { ...preferences, long_recording_reminder: enabled };
     setPreferences(newPreferences);
     await savePreferences(newPreferences, 'setting');
   };
@@ -376,6 +384,23 @@ export function RecordingSettings({ onSave }: RecordingSettingsProps) {
           onCheckedChange={handleLiveTranscriptionToggle}
           disabled={saving || lockedSwitch === 'liveText'}
           aria-label={t('liveTextTitle')}
+          className="shrink-0"
+        />
+      </div>
+
+      <div className="flex min-w-0 items-start justify-between gap-3 rounded-lg border p-4 sm:items-center">
+        <div className="min-w-0 flex-1">
+          <div className="font-medium">{t('longRecordingReminderTitle')}</div>
+          <div id="long-recording-reminder-setting" className="text-sm text-gray-600">
+            {t('longRecordingReminderDescription')}
+          </div>
+        </div>
+        <Switch
+          checked={preferences.long_recording_reminder !== false}
+          onCheckedChange={handleLongRecordingReminderToggle}
+          disabled={saving}
+          aria-label={t('longRecordingReminderTitle')}
+          aria-describedby="long-recording-reminder-setting"
           className="shrink-0"
         />
       </div>

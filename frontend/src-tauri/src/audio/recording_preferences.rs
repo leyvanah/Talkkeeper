@@ -199,6 +199,8 @@ pub struct RecordingPreferences {
     /// afterwards, and the machine is left alone while it runs.
     #[serde(default = "default_live_transcription")]
     pub live_transcription: bool,
+    #[serde(default = "default_long_recording_reminder")]
+    pub long_recording_reminder: bool,
     #[cfg(target_os = "macos")]
     #[serde(default)]
     pub system_audio_backend: Option<String>,
@@ -228,6 +230,10 @@ fn default_live_transcription() -> bool {
     true
 }
 
+fn default_long_recording_reminder() -> bool {
+    true
+}
+
 impl Default for RecordingPreferences {
     fn default() -> Self {
         Self {
@@ -245,6 +251,7 @@ impl Default for RecordingPreferences {
             own_speech_detector: false,
             echo_mode: Some(EchoMode::Windows),
             live_transcription: true,
+            long_recording_reminder: default_long_recording_reminder(),
             #[cfg(target_os = "macos")]
             system_audio_backend: Some("coreaudio".to_string()),
         }
@@ -710,6 +717,7 @@ pub async fn save_recording_preferences<R: Runtime>(
     set_single_remote_speaker_runtime(preferences.single_remote_speaker);
     set_system_echo_cancellation_runtime(preferences.system_echo_cancellation);
     set_own_speech_detector_runtime(preferences.own_speech_detector);
+    super::recording_reminder::apply_setting(app, preferences.long_recording_reminder).await;
     info!("Successfully persisted recording preferences to disk");
 
     // Save backend preference to global config
@@ -1311,6 +1319,13 @@ mod tests {
         let sound_only = stored(serde_json::json!({ "live_transcription": false }));
         assert!(sound_only.auto_save);
         assert!(!sound_only.live_transcription);
+    }
+
+    #[test]
+    fn long_recording_reminder_defaults_on_and_respects_the_saved_switch() {
+        assert!(RecordingPreferences::default().long_recording_reminder);
+        assert!(stored(serde_json::json!({})).long_recording_reminder);
+        assert!(!stored(serde_json::json!({ "long_recording_reminder": false })).long_recording_reminder);
     }
 
     #[test]
